@@ -1,7 +1,7 @@
 from functools import partial
 
 from django.conf import settings
-from django.contrib.auth import authenticate, login
+from django.contrib.auth import login
 from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
@@ -15,6 +15,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from accounts.models import CustomUser
 from accounts.serializers import (
     CustomUserSerializer,
+    LoginSerializer,
     LogoutSerializer,
     ResendActivationSerializer,
     UpdatePasswordSerializer,
@@ -198,40 +199,38 @@ class PasswordResetConfirmView(APIView):
             return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class LoginView(APIView):
-    permission_classes = [
-        AllowAny,
-    ]
+class LoginView(generics.GenericAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = LoginSerializer
 
-    def post(self, request):
+    def post(self, request, *args, **kwargs):
 
-        try:
-            email = request.data.get("email")
-            password = request.data.get("password")
-            user = authenticate(email=email, password=password)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
 
-            if user is not None:
-                login(request, user)
-                token = RefreshToken.for_user(user)
+        user = serializer.validated_data["user"]
+        login(request, user)
 
-                return Response(
-                    {
-                        "access_token": str(token.access_token),
-                        "refresh_token": str(token),
-                    },
-                    status=status.HTTP_200_OK,
-                )
+        token = RefreshToken.for_user(user)
 
-            else:
-                return Response(
-                    {
-                        "message": "Invalid credentials, Please enter the correct email and password"
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+        response_data = {
+            "access_token": str(token.access_token),
+            "refresh_token": str(token),
+        }
 
-        except Exception as e:
-            return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        response = Response(response_data, status=status.HTTP_200_OK)
+
+        guest_cart_id = request.COOKIES.get("guest_cart_id") or request.headers.get(
+            "X-Guest-Cart-Id"
+        )
+
+        if guest_cart_id:
+            from utils.cart.cart import CartUtils  # isort: skip
+
+            CartUtils.merge_guest_cart(user=user, session_key=guest_cart_id)
+            response.delete_cookie(key="guest_cart_id", path="/", samesite="None")
+
+        return response
 
 
 class RefreshTokenView(APIView):

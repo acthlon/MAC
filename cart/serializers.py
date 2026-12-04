@@ -6,10 +6,8 @@ from rest_framework import serializers
 from rest_framework.reverse import reverse
 
 from cart.models import Cart, CartItem
-from core.choices import Status
-from core.serializers import BaseCatalogCardSerializer
-from materials.models import Materials, MaterialVariant
-from products.models import Products, ProductVariantSize
+from materials.models import MaterialVariant
+from products.models import ProductVariantSize
 
 
 class CartItemWriteSerializer(serializers.ModelSerializer):
@@ -48,32 +46,57 @@ class CartItemWriteSerializer(serializers.ModelSerializer):
         product_var_size_id = validated_data.pop("product_var_size_id", None)
         quantity = validated_data.pop("quantity", 1)
 
-        user = self.context.get("request").user
+        request = self.context.get("request")
+        user = request.user
+
+        guest_cart_id = (
+            (
+                request.COOKIES.get("guest_cart_id")
+                or request.headers.get("X-Guest-Cart-Id")
+            )
+            if request
+            else None
+        )
+
+        session_key = guest_cart_id if guest_cart_id else None
 
         ModelClass = ProductVariantSize if product_var_size_id else MaterialVariant
         item_id = product_var_size_id if product_var_size_id else material_var_id
 
-        try:
-            item = ModelClass.objects.filter(id=item_id).first()
-        except ModelClass.DoesNotExist:
+        item = ModelClass.objects.filter(id=item_id).first()
+        if not item:
             raise serializers.ValidationError({"message": "Item is absent"})
+
         stock = getattr(item, "stock", 0)
 
-        if item and stock < quantity:
+        if item:
             if stock == 0:
                 raise serializers.ValidationError(
-                    {"message": "Sorry, this item just sold out!"}
+                    {
+                        "message": "Sorry, this item just sold out!",
+                        "available_stock": stock,
+                    }
                 )
-            else:
+            elif stock < quantity:
                 raise serializers.ValidationError(
                     {
-                        "message": f"Cannot add to cart. Only {stock} items currently available in stock."
+                        "message": f"Cannot add to cart. Only {stock} items currently available in stock.",
+                        "available_stock": stock,
                     }
                 )
 
         content_type = ContentType.objects.get_for_model(ModelClass)
 
-        cart, cart_status = Cart.objects.get_or_create(user=user)
+        from utils.cart.cart import CartUtils  # isort : skip
+
+        if not user or not user.is_authenticated:
+            if session_key is None:
+                session_key = CartUtils.generate_session_key()
+
+            cart, cart_status = Cart.objects.get_or_create(session_key=session_key)
+
+        else:
+            cart, cart_status = Cart.objects.get_or_create(user=user)
 
         cart_item, created = CartItem.objects.get_or_create(
             cart=cart,
@@ -96,7 +119,8 @@ class CartItemWriteSerializer(serializers.ModelSerializer):
             if quantity > catalog_item_remaining_stock:
                 raise serializers.ValidationError(
                     {
-                        "message": f"Cannot add item to cart. Only {catalog_item_total_stock} items currently available in stock and you have added {locked_cart_item.quantity} to cart already."
+                        "message": f"Cannot add item to cart. Only {catalog_item_total_stock} items currently available in stock and you have added {locked_cart_item.quantity} to cart already.",
+                        "available_stock": catalog_item_total_stock,
                     }
                 )
 
@@ -155,6 +179,9 @@ class CartItemSerializer(serializers.ModelSerializer):
         source="content_object.calculate_variant_percent_discount",
         allow_null=True,
     )
+    available_stock = serializers.IntegerField(
+        source="content_object.stock", read_only=True
+    )
     quantity = serializers.IntegerField(required=True)
     item_subtotal_price = serializers.SerializerMethodField()
     type_label = serializers.SerializerMethodField()
@@ -203,6 +230,7 @@ class CartItemSerializer(serializers.ModelSerializer):
             "name",
             "model_name",
             "type_label",
+            "available_stock",
             "image",
             "color",
             "size",
@@ -242,14 +270,10 @@ class CartSerializer(serializers.ModelSerializer):
 
     def get_other_similar_items(self, obj):
 
-        products = Products.objects.filter(status=Status.ACTIVE)[:4]
-        materials = Materials.objects.filter(status=Status.ACTIVE)[:4]
+        from utils.core.core import CatalogUtils  # isort : skip
 
-        combined = list(products) + list(materials)
-        combined_serialized = BaseCatalogCardSerializer(
-            combined, context=self.context, many=True
-        ).data
-        return combined_serialized
+        context = self.context
+        return CatalogUtils.get_similar_items(context)
 
     class Meta:
         model = Cart

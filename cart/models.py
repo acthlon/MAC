@@ -10,9 +10,13 @@ from core.models import TimeStampModel
 
 class Cart(TimeStampModel):
     user = models.OneToOneField(
-        CustomUser, on_delete=models.CASCADE, related_name="cart"
+        CustomUser, on_delete=models.CASCADE, related_name="cart", null=True, blank=True
     )
     cart_code = models.CharField(max_length=255, unique=True, blank=True)
+
+    session_key = models.CharField(
+        max_length=64, null=True, blank=True, unique=True, db_index=True
+    )
 
     @property
     def cart_total_actual_price(self):
@@ -48,7 +52,11 @@ class Cart(TimeStampModel):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"{self.user.username}'s Cart with cartcode:{self.cart_code}"
+        return (
+            f"{self.user.username}'s Cart with cartcode:{self.cart_code}"
+            if self.user
+            else f"Guest ({self.session_key})"
+        )
 
 
 class CartItem(TimeStampModel):
@@ -84,6 +92,16 @@ class CartItem(TimeStampModel):
     class Meta:
         verbose_name_plural = "CartItems"
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cart", "content_type", "object_id"],
+                name="unique_cart_item_per_cart",
+            )
+        ]
 
     def __str__(self):
-        return f"Cartitem in {self.cart.user.username}'s cart"
+        return (
+            f"Cartitem in {self.cart.user.username}'s cart"
+            if self.cart.user
+            else f"Cartitem in guest ({self.cart.session_key})"
+        )

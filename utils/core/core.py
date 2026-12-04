@@ -1,6 +1,7 @@
 from itertools import zip_longest
 
 from core.choices import Status
+from core.serializers import BaseCatalogCardSerializer
 from materials.models import Materials
 from products.models import Products
 
@@ -127,3 +128,16 @@ class CatalogUtils:
                 interleaved.append(material)
 
         return interleaved[:limit]
+
+    @staticmethod
+    def get_similar_items(context):
+
+        products = Products.objects.filter(status=Status.ACTIVE)[:4]
+        materials = Materials.objects.filter(status=Status.ACTIVE)[:4]
+
+        combined = list(products) + list(materials)
+        combined_serialized = BaseCatalogCardSerializer(
+            combined, context=context, many=True
+        ).data
+
+        return combined_serialized

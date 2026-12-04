@@ -1,6 +1,10 @@
 from decimal import Decimal
+from secrets import token_hex
 
+from django.db import transaction
 from django.db.models import Sum
+
+from cart.models import Cart, CartItem
 
 
 class CartUtils:
@@ -56,6 +60,59 @@ class CartUtils:
             )
 
         return total_discounted_price if total_discounted_price else Decimal("0.00")
+
+    @staticmethod
+    def generate_session_key():
+        random_number = token_hex(16)
+        return random_number
+
+    @staticmethod
+    @transaction.atomic
+    def merge_guest_cart(user, session_key: str):
+
+        if not session_key or not user:
+            return
+
+        guest_cart = (
+            Cart.objects.filter(session_key=session_key)
+            .prefetch_related("items")
+            .first()
+        )
+        if not guest_cart:
+            return
+
+        user_cart, _ = Cart.objects.get_or_create(user=user)
+
+        for guest_item in guest_cart.items.all():
+            catalog_stock = getattr(guest_item.content_object, "stock", None)
+            user_item = CartItem.objects.filter(
+                cart=user_cart,
+                content_type=guest_item.content_type,
+                object_id=guest_item.object_id,
+            ).first()
+
+            if user_item:
+                combined_quantity = user_item.quantity + guest_item.quantity
+
+                if catalog_stock is not None and catalog_stock > 0:
+                    user_item.quantity = min(combined_quantity, catalog_stock)
+
+                else:
+                    user_item.quantity = combined_quantity
+
+                user_item.save(update_fields=["quantity"])
+                guest_item.delete()
+
+            else:
+                if catalog_stock is not None and catalog_stock > 0:
+                    if guest_item.quantity > catalog_stock:
+                        guest_item.quantity = catalog_stock
+                        guest_item.save(update_fields=["quantity"])
+
+                guest_item.cart = user_cart
+                guest_item.save(update_fields=["cart"])
+
+        guest_cart.delete()
 
 
 class CartItemUtils:

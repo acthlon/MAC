@@ -10,17 +10,28 @@ class CartAdmin(admin.ModelAdmin):
     list_display = ("get_cart_code",)
 
     def get_cart_code(self, obj):
-        return f"{obj.user.username} Cart Code - {obj.cart_code}"
+        return (
+            f"{obj.user.username} Cart Code - {obj.cart_code}"
+            if obj.user
+            else f"Guest Cart Code - {obj.cart_code}"
+        )
 
     get_cart_code.short_description = "Cart Code"
 
 
 class CartItemAdmin(admin.ModelAdmin):
-    list_display = (
-        "item_name",
-        "content_type",
-        "quantity",
-    )
+    list_display = ("item_name", "content_type", "quantity", "cart_identifier")
+
+    def cart_identifier(self, obj):
+
+        if obj.cart.user:
+            session_key = f"User: {obj.cart.user.username}-{obj.cart.cart_code}"
+            return session_key
+
+        if obj.cart.session_key:
+            session_key = f"Guest: {obj.cart.cart_code}"
+            return session_key
+        return "— [Anonymous Empty] —"
 
     def item_name(self, obj):
 

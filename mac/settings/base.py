@@ -248,6 +248,14 @@ SPECTACULAR_SETTINGS = {
 
 # CORS HEADER SETTING
 CORS_ALLOWED_ORIGINS = config("CORS_ALLOWED_ORIGINS", cast=Csv())
+CORS_ALLOW_CREDENTIALS = config("CORS_ALLOW_CREDENTIALS", cast=bool)
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "authorization",
+    "content-type",
+    "x-csrftoken",
+    "x-guest-cart-id",  # Required for the guest cart fallback header
+]
 
 
 STORAGES = {

@@ -1,5 +1,6 @@
 import redis
 from django.conf import settings
+from django.contrib.auth import authenticate
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from rest_framework import serializers
@@ -196,3 +197,30 @@ class LogoutSerializer(serializers.Serializer):
                         redis_client.setex(f"blacklist:{jti}", ttl, "revoked")
             except TokenError:
                 pass
+
+
+class LoginSerializer(serializers.Serializer):
+    email = serializers.EmailField(required=True)
+    password = serializers.CharField(
+        write_only=True, required=True, style={"input_type": "password"}
+    )
+
+    def validate(self, attrs):
+        email = attrs.get("email").lower().strip()
+        password = attrs.get("password")
+        # Authenticate against Django's authentication backends
+        request = self.context.get("request")
+        user = authenticate(request=request, email=email, password=password)
+        if not user:
+            raise serializers.ValidationError(
+                {
+                    "detail": "Invalid credentials. Please verify your email and password."
+                }
+            )
+        if not user.is_active:
+            raise serializers.ValidationError(
+                {"detail": "This account is inactive. Please verify your email first."}
+            )
+        # Attach the authenticated user to validated_data for the view
+        attrs["user"] = user
+        return attrs
