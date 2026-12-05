@@ -1,4 +1,11 @@
+from functools import partial
 from itertools import zip_longest
+
+from django.conf import settings
+from django.core.mail import send_mail
+from django.db import transaction
+from django.template.loader import render_to_string
+from django.utils.html import strip_tags
 
 from core.choices import Status
 from core.serializers import BaseCatalogCardSerializer
@@ -141,3 +148,94 @@ class CatalogUtils:
         ).data
 
         return combined_serialized
+
+
+LOW_STOCK_THRESHOLD = 10
+
+
+class InventoryUtils:
+    @staticmethod
+    def dispatch_stock_threshold_alert(instance, created, alert_task):
+        old_stock = getattr(instance, "_original_stock", None)
+        new_stock = instance.stock
+        instance._original_stock = (
+            new_stock  # Prevent double-firing on second save in same request
+        )
+
+        if created or old_stock is None or old_stock == new_stock:
+            return
+
+        if old_stock > 0 and new_stock <= 0:
+            alert_type = "OUT_OF_STOCK"
+        elif old_stock > LOW_STOCK_THRESHOLD and 0 < new_stock <= LOW_STOCK_THRESHOLD:
+            alert_type = "LOW_STOCK"
+        else:
+            return
+
+        transaction.on_commit(
+            partial(alert_task.delay, instance.id, alert_type, new_stock)
+        )
+
+    @staticmethod
+    def send_inventory_alert_email(
+        *,
+        item_name: str,
+        category_label: str,
+        variant_details: str,
+        sku: str | None,
+        alert_type: str,
+        current_stock: int,
+        admin_path: str,
+        variant_id: str,
+    ):
+        from accounts.models import CustomUser  # isort : skip
+
+        if alert_type == "OUT_OF_STOCK":
+            subject = f"🚨 Marvelam Out of Stock: {item_name} ({variant_details})"
+        else:
+            subject = f"⚠️ Marvelam Low Stock ({current_stock} left): {item_name} ({variant_details})"
+
+        site_url = getattr(settings, "SITE_URL", "").rstrip("/")
+        admin_prefix = getattr(settings, "ADMIN_URL", "backoffice/").lstrip("/")
+        admin_url = f"{site_url}/{admin_prefix}{admin_path}/{variant_id}/change/"
+
+        context = {
+            "item_name": item_name,
+            "category_label": category_label,  # "Material Variant" or "Product Variant Size"
+            "variant_details": variant_details,  # e.g., "Color: Black, Size: M"
+            "sku": sku or "N/A",
+            "alert_type": alert_type,
+            "current_stock": current_stock,
+            "site_url": site_url,
+            "admin_url": admin_url,
+        }
+
+        html_message = render_to_string(
+            "email/admin/inventory-stock-alert.html",
+            context=context,
+        )
+        plain_message = strip_tags(html_message)
+
+        staff_emails = list(
+            CustomUser.objects.filter(is_staff=True, is_active=True)
+            .exclude(email__isnull=True)
+            .exclude(email="")
+            .values_list("email", flat=True)
+        )
+
+        recipient_list = (
+            staff_emails
+            if staff_emails
+            else [admin[1] for admin in getattr(settings, "ADMINS", [])]
+            or [settings.DEFAULT_FROM_EMAIL]
+        )
+
+        for email in recipient_list:
+            send_mail(
+                subject=subject,
+                message=plain_message,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[email],
+                html_message=html_message,
+                fail_silently=False,
+            )

@@ -1,0 +1,244 @@
+{% load static %}
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="x-apple-disable-message-reformatting" />
+  <title>Marvelam - Inventory Threshold Alert</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!--[if mso]>
+  <noscript>
+    <xml>
+      <o:OfficeDocumentSettings>
+        <o:PixelsPerInch>96</o:PixelsPerInch>
+      </o:OfficeDocumentSettings>
+    </xml>
+  </noscript>
+  <![endif]-->
+  <style type="text/css">
+    body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+    table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; border-collapse: collapse !important; }
+    img { -ms-interpolation-mode: bicubic; border: 0; outline: none; text-decoration: none; display: block; }
+    body { margin: 0 !important; padding: 0 !important; width: 100% !important; background-color: #050505; }
+
+    .font-serif { font-family: 'Cormorant Garamond', Didot, 'Bodoni MT', Georgia, serif !important; }
+    .font-sans { font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important; }
+
+    .cta-button:hover {
+      background-color: #e5a200 !important;
+      border-color: #e5a200 !important;
+      box-shadow: 0 6px 20px rgba(255, 180, 0, 0.4) !important;
+    }
+
+    @media only screen and (max-width: 600px) {
+      .email-wrapper { width: 100% !important; }
+      .email-padding { padding: 24px 18px !important; }
+      .two-col td { display: block !important; width: 100% !important; padding-left: 0 !important; padding-right: 0 !important; padding-bottom: 16px !important; }
+      .hero-title { font-size: 26px !important; line-height: 32px !important; }
+      .cta-button { display: block !important; width: 100% !important; text-align: center !important; box-sizing: border-box !important; }
+    }
+  </style>
+</head>
+
+<body style="margin:0;padding:0;background-color:#050505;font-family:'Cormorant Garamond',Didot,'Bodoni MT',Georgia,serif;">
+
+  <!-- Preheader preview text -->
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;color:#050505;line-height:1px;">
+    {% if alert_type == "OUT_OF_STOCK" %}
+      Critical: {{ item_name }} ({{ variant_details }}) is out of stock and now INACTIVE.
+    {% else %}
+      Advisory: {{ item_name }} ({{ variant_details }}) dropped to {{ current_stock }} units.
+    {% endif %}
+  </div>
+
+  <!-- Background Container -->
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#050505;table-layout:fixed;">
+    <tr>
+      <td align="center" style="padding:36px 16px 56px;">
+
+        <!-- Main Email Container -->
+        <table role="presentation" class="email-wrapper" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%;background-color:#0d0d0d;border:1px solid #1a1a1a;border-radius:4px;overflow:hidden;">
+
+          <!-- TOP ACCENT BAR (Crimson on Out of Stock, Gold on Low Stock) -->
+          <tr>
+            <td style="background-color:{% if alert_type == 'OUT_OF_STOCK' %}#ff4d4f{% else %}#FFB400{% endif %};height:4px;font-size:1px;line-height:4px;">&nbsp;</td>
+          </tr>
+
+          <!-- HEADER & BRAND LOGO -->
+          <tr>
+            <td align="center" style="padding:40px 40px 28px;background-color:#0a0a0a;border-bottom:1px solid #1a1a1a;">
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td align="center">
+                    <div style="width:52px;height:52px;border-radius:50%;border:1px solid #FFB400;background-color:#141208;line-height:50px;text-align:center;margin-bottom:14px;">
+                      <span class="font-serif" style="font-family:'Cormorant Garamond',Georgia,serif;font-size:24px;font-weight:700;color:#FFB400;letter-spacing:1px;">M</span>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+              <h1 class="font-sans" style="margin:0;font-family:'Montserrat',sans-serif;font-size:14px;font-weight:700;letter-spacing:8px;color:#ffffff;text-transform:uppercase;text-align:center;">
+                M A R V E L A M
+              </h1>
+              <p class="font-sans" style="margin:6px 0 0;font-family:'Montserrat',sans-serif;font-size:9px;font-weight:500;letter-spacing:4px;color:#FFB400;text-transform:uppercase;text-align:center;">
+                ATELIER OPERATIONS &bull; INVENTORY CONTROL
+              </p>
+            </td>
+          </tr>
+
+          <!-- HERO -->
+          <tr>
+            <td align="center" class="email-padding" style="padding:44px 40px 32px;background:linear-gradient(180deg, #0d0d0d 0%, #12110c 100%);">
+              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 20px;">
+                <tr>
+                  <td align="center" valign="middle" width="60" height="60" style="width:60px;height:60px;border-radius:50%;border:2px solid {% if alert_type == 'OUT_OF_STOCK' %}#ff4d4f{% else %}#FFB400{% endif %};background-color:#141200;text-align:center;vertical-align:middle;">
+                    <span style="font-size:24px;line-height:1;">
+                      {% if alert_type == "OUT_OF_STOCK" %}🚨{% else %}⚠️{% endif %}
+                    </span>
+                  </td>
+                </tr>
+              </table>
+              <h2 class="hero-title font-serif" style="margin:0 0 10px;font-family:'Cormorant Garamond',Didot,Georgia,serif;font-size:32px;font-weight:600;color:#ffffff;text-align:center;letter-spacing:1px;">
+                {% if alert_type == "OUT_OF_STOCK" %}
+                  Variant Depleted &mdash; Now Inactive
+                {% else %}
+                  Low Stock Threshold Reached
+                {% endif %}
+              </h2>
+              <p class="font-serif" style="margin:0;font-family:'Cormorant Garamond',Georgia,serif;font-size:17px;font-style:italic;color:#aaaaaa;text-align:center;line-height:24px;">
+                {% if alert_type == "OUT_OF_STOCK" %}
+                  {{ item_name }} ({{ variant_details }}) has hit 0 units and was automatically hidden from the storefront.
+                {% else %}
+                  {{ item_name }} ({{ variant_details }}) just dropped to {{ current_stock }} units remaining.
+                {% endif %}
+              </p>
+              <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:28px 0 0;">
+                <tr>
+                  <td style="background-color:#222;height:1px;font-size:1px;">&nbsp;</td>
+                  <td width="10" align="center" valign="middle" style="font-size:8px;color:#FFB400;padding:0 12px;">◆</td>
+                  <td style="background-color:#222;height:1px;font-size:1px;">&nbsp;</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- THRESHOLD CALLOUT -->
+          <tr>
+            <td class="email-padding" style="padding:0 40px;background-color:#0d0d0d;">
+              <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #4a380e;background-color:#141105;border-radius:4px;margin-top:12px;">
+                <tr>
+                  <td style="padding:18px 22px;border-left:4px solid {% if alert_type == 'OUT_OF_STOCK' %}#ff4d4f{% else %}#FFB400{% endif %};">
+                    <p class="font-sans" style="margin:0 0 6px;font-family:'Montserrat',sans-serif;font-size:9px;font-weight:700;letter-spacing:2px;color:{% if alert_type == 'OUT_OF_STOCK' %}#ff7875{% else %}#FFB400{% endif %};text-transform:uppercase;">
+                      {% if alert_type == "OUT_OF_STOCK" %}
+                        CRITICAL &bull; STOREFRONT STATUS: INACTIVE
+                      {% else %}
+                        RESTOCK ADVISORY &bull; THRESHOLD &le; 10
+                      {% endif %}
+                    </p>
+                    <p class="font-serif" style="margin:0;font-family:'Cormorant Garamond',Georgia,serif;font-size:16px;color:#e8e4db;font-style:italic;line-height:22px;">
+                      {% if alert_type == "OUT_OF_STOCK" %}
+                        &ldquo;This variant reached 0 units and was automatically marked INACTIVE. Restock immediately to resume customer purchases.&rdquo;
+                      {% else %}
+                        &ldquo;Inventory crossed into 10 units or fewer. Prepare replenishment now to prevent out-of-stock downtime.&rdquo;
+                      {% endif %}
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- VARIANT META BOX -->
+          <tr>
+            <td class="email-padding" style="padding:16px 40px 0;background-color:#0d0d0d;">
+              <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #221c03;background-color:#120e02;border-radius:4px;">
+                <tr>
+                  <td style="padding:22px 24px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" class="two-col">
+                      <tr>
+                        <td valign="top" width="50%" style="padding-bottom:16px;padding-right:12px;">
+                          <p class="font-sans" style="margin:0 0 4px;font-family:'Montserrat',sans-serif;font-size:9px;font-weight:700;letter-spacing:2px;color:#FFB400;text-transform:uppercase;">Catalog Item</p>
+                          <p class="font-serif" style="margin:0;font-family:'Cormorant Garamond',Georgia,serif;font-size:17px;font-weight:600;color:#ffffff;">{{ item_name }}</p>
+                        </td>
+                        <td valign="top" width="50%" style="padding-bottom:16px;padding-left:12px;">
+                          <p class="font-sans" style="margin:0 0 4px;font-family:'Montserrat',sans-serif;font-size:9px;font-weight:700;letter-spacing:2px;color:#FFB400;text-transform:uppercase;">Stock Remaining</p>
+                          <p class="font-sans" style="margin:0;font-family:'Montserrat',sans-serif;font-size:14px;font-weight:700;color:{% if alert_type == 'OUT_OF_STOCK' %}#FF0000{% else %}#FF6161{% endif %};">
+                            {% if alert_type == "OUT_OF_STOCK" %}
+                              0 UNITS (INACTIVE)
+                            {% else %}
+                              {{ current_stock }} UNITS LEFT (ACTIVE)
+                            {% endif %}
+                          </p>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td valign="top" width="50%" style="padding-right:12px;">
+                          <p class="font-sans" style="margin:0 0 4px;font-family:'Montserrat',sans-serif;font-size:9px;font-weight:700;letter-spacing:2px;color:#FFB400;text-transform:uppercase;">Variant Details</p>
+                          <p class="font-serif" style="margin:0;font-family:'Cormorant Garamond',Georgia,serif;font-size:16px;color:#e5e5e5;">{{ variant_details }}</p>
+                        </td>
+                        <td valign="top" width="50%" style="padding-left:12px;">
+                          <p class="font-sans" style="margin:0 0 4px;font-family:'Montserrat',sans-serif;font-size:9px;font-weight:700;letter-spacing:2px;color:#FFB400;text-transform:uppercase;">SKU &bull; Category</p>
+                          <p class="font-sans" style="margin:0;font-family:'Montserrat',sans-serif;font-size:13px;color:#e5e5e5;">{{ sku }} &bull; {{ category_label }}</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- INVENTORY ACTION PROTOCOL -->
+          <tr>
+            <td class="email-padding" style="padding:16px 40px 0;background-color:#0d0d0d;">
+              <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #1f1f1f;background-color:#121212;border-radius:4px;">
+                <tr>
+                  <td style="padding:18px 20px;">
+                    <p class="font-sans" style="margin:0 0 10px;font-family:'Montserrat',sans-serif;font-size:9px;font-weight:700;letter-spacing:2px;color:#FFB400;text-transform:uppercase;">
+                      INVENTORY ACTION PROTOCOL
+                    </p>
+                    <p class="font-serif" style="margin:0;font-family:'Cormorant Garamond',Georgia,serif;font-size:15px;color:#aaaaaa;line-height:1.6;">
+                      <strong style="color:#ffffff;">1. Verify Physical Shelf:</strong> Confirm remaining units in the Atelier stockroom.<br/>
+                      <strong style="color:#ffffff;">2. Replenish Stock:</strong> Update variant stock in Django Admin once new units arrive.<br/>
+                      <strong style="color:#ffffff;">3. Automatic Reactivation:</strong> Raising stock above 0 automatically restores ACTIVE status.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- CTA BUTTON -->
+          <tr>
+            <td align="center" class="email-padding" style="padding:32px 40px 12px;background-color:#0d0d0d;">
+              <a href="{{ admin_url|default:site_url|default:'https://marvelam.com' }}" class="cta-button font-sans" style="display:inline-block;padding:18px 42px;background-color:#FFB400;border:1px solid #FFB400;color:#000000 !important;font-family:'Montserrat',sans-serif;font-size:12px;font-weight:700;letter-spacing:3px;text-transform:uppercase;text-decoration:none;border-radius:2px;box-shadow:0 4px 15px rgba(255,180,0,0.25);">
+                UPDATE STOCK IN ADMIN &rarr;
+              </a>
+            </td>
+          </tr>
+
+          <!-- FOOTER -->
+          <tr>
+            <td align="center" class="email-padding" style="padding:36px 40px;background-color:#070707;border-top:1px solid #1a1a1a;margin-top:20px;">
+              <p class="font-sans" style="margin:0 0 10px;font-family:'Montserrat',sans-serif;font-size:10px;font-weight:700;letter-spacing:6px;color:#FFB400;text-transform:uppercase;">
+                M A R V E L A M
+              </p>
+              <p class="font-serif" style="margin:0 0 16px;font-family:'Cormorant Garamond',Georgia,serif;font-size:15px;font-style:italic;color:#777777;">
+                Internal Atelier Operations &bull; Automated Stock Threshold Control
+              </p>
+              <div style="width:100px;height:1px;background-color:#222222;margin:0 auto 16px;"></div>
+              <p class="font-sans" style="margin:0 0 6px;font-family:'Montserrat',sans-serif;font-size:10px;color:#555555;">
+                &copy; {{ year|default:"2026" }} Marvelam Apparel &amp; Fine Clothing. All rights reserved.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

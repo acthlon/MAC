@@ -322,14 +322,31 @@ class InventoryBaseModel(TimeStampModel):
     price_adjustment = models.DecimalField(
         max_digits=10, decimal_places=2, default=0.00
     )
-    status = models.CharField(choices=Status.choices, default=Status.ACTIVE)
+    status = models.CharField(choices=Status.choices)
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+
+        # Snapshot DB stock as soon as row loads into RAM (zero extra SQL queries)
+        instance._original_stock = instance.stock if "stock" in field_names else None
+        return instance
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not hasattr(self, "_original_stock"):
+            self._original_stock = None
 
     def save(self, *args, **kwargs):
 
         if self.stock <= 0:
-            self.is_active = False
+            self.status = Status.INACTIVE
         elif self.stock > 0:
-            self.is_active = True
+            self.status = Status.ACTIVE
+
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            kwargs["update_fields"] = list(set(update_fields) | {"status"})
 
         super().save(*args, **kwargs)
 

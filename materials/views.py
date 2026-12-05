@@ -75,8 +75,9 @@ class MaterialUpdateDeleteView(generics.UpdateAPIView, generics.DestroyAPIView):
 
     def get_object(self):
         pk = self.kwargs.get("pk")
+        slug = self.kwargs.get("slug")
 
-        material = get_object_or_404(Materials, pk=pk)
+        material = get_object_or_404(Materials, pk=pk, slug=slug)
         return material
 
 

@@ -213,14 +213,24 @@ class MaterialWriteSerializer(serializers.ModelSerializer):
                 images_data = variant_data.pop("images", [])
 
                 if variant_id:
-                    MaterialVariant.objects.filter(
-                        id=variant_id, material=instance
-                    ).update(**variant_data)
                     variant = MaterialVariant.objects.filter(
                         id=variant_id, material=instance
                     ).first()
-                    if variant:
-                        variant.save()
+
+                    if not variant:
+                        raise serializers.ValidationError(
+                            {"message": "Variant not found"}
+                        )
+
+                    for field, value in variant_data.items():
+                        if hasattr(variant, field):
+                            setattr(variant, field, value)
+                        else:
+                            raise serializers.ValidationError(
+                                {"message": "Field does not exist"}
+                            )
+                    variant.save()
+
                 else:
                     variant = MaterialVariant.objects.create(
                         material=instance, **variant_data
