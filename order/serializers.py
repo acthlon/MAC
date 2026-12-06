@@ -324,8 +324,8 @@ class CreateOrderFromCartSerializer(serializers.ModelSerializer):
             OrderItem.objects.bulk_create(order_item_instances)
 
         payment_service = PaymentService()
-
         callback_url = reverse("payment_callback", request=request)
+        error_detail = None
 
         try:
             result = payment_service.create_and_initialize_order_payment(
@@ -336,17 +336,19 @@ class CreateOrderFromCartSerializer(serializers.ModelSerializer):
                 currency="NGN",
             )
 
+            if not result.get("success"):
+                error_detail = result.get("data", {}).get(
+                    "detail", "Payment Initialization failed"
+                )
+
         except ValueError as exc:
+            error_detail = str(exc)
+
+        if error_detail:
             with transaction.atomic():
                 order.payments.all().delete()
                 order.delete()
-            raise serializers.ValidationError({"message": str(exc)})
-
-        if not result.get("success"):
-            detail = result.get("data", {}).get(
-                "detail", "Payment Initialization failed"
-            )
-            raise serializers.ValidationError({"detail": detail})
+            raise serializers.ValidationError({"message": error_detail})
 
         cart.items.all().delete()
 
