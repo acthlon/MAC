@@ -60,16 +60,18 @@ class PaystackPaymentProcessor(BasePaymentProcessor):
                 },
             }
 
-        logger.warning(
-            f"[PAYSTACK INIT REJECTED] Gateway rejected initialization for Payment: {payment.id} | "
-            f"Order: #{order_num} | Ref: {reference} | Reason: '{rejection_msg}' | "
-            f"Raw Response: {paystack_response}"
-        )
         rejection_msg = (
             paystack_response.get("message")
             if isinstance(paystack_response, dict)
             else "Paystack rejected transaction"
         )
+
+        logger.warning(
+            f"[PAYSTACK INIT REJECTED] Gateway rejected initialization for Payment: {payment.id} | "
+            f"Order: #{order_num} | Ref: {reference} | Reason: '{rejection_msg}' | "
+            f"Raw Response: {paystack_response}"
+        )
+
         payment.status = PaymentStatus.FAILED
         payment.failure_reason = rejection_msg
         payment.save(update_fields=["status", "failure_reason"])

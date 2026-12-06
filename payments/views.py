@@ -385,27 +385,12 @@ def paystack_webhook(request):
                 ]
             )
 
+            from utils.core.core import InventoryUtils  # isort : skip
+
             # Deduct stock safely with sorted row locks
-            stock_shortage = False
-            ordered_items = (
-                order.items.select_related("content_type")
-                .order_by("content_type_id", "object_id")
-                .all()
+            stock_shortage = InventoryUtils.deduct_order_stock(
+                order, allow_shortage=True
             )
-
-            for order_item in ordered_items:
-                model_class = order_item.content_type.model_class()
-                locked_item = model_class.objects.select_for_update().get(
-                    pk=order_item.object_id
-                )
-
-                if hasattr(locked_item, "stock"):
-                    if locked_item.stock >= order_item.quantity:
-                        locked_item.stock -= order_item.quantity
-                    else:
-                        stock_shortage = True
-                        locked_item.stock = 0
-                    locked_item.save(update_fields=["stock"])
 
             shortage_alert = (
                 "STOCK SHORTAGE: Item was out of stock when payment was confirmed. "

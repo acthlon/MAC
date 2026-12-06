@@ -29,7 +29,7 @@ class PaymentService:
             status__in=[PaymentStatus.SUCCESSFUL, PaymentStatus.UNDERPAID],
         ).aggregate(total=Sum("amount_paid", default=Decimal("0.00")))["total"]
         difference_amount = max(order.total_amount - total_paid, Decimal("0.00"))
-        print(difference_amount)
+
         return difference_amount
 
     @staticmethod

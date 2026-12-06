@@ -155,6 +155,51 @@ LOW_STOCK_THRESHOLD = 10
 
 class InventoryUtils:
     @staticmethod
+    def deduct_order_stock(order, *, allow_shortage: bool = False) -> bool:
+
+        stock_shortage = False
+        stock_errors = []
+
+        with transaction.atomic():
+            # Sort by (content_type_id, object_id) so concurrent orders always
+            # lock rows in the same order and never deadlock.
+
+            ordered_items = (
+                order.items.select_related("content_type")
+                .order_by("content_type_id", "object_id")
+                .all()
+            )
+
+            for order_item in ordered_items:
+                model_class = order_item.content_type.model_class()
+                locked_item = model_class.objects.select_for_update().get(
+                    pk=order_item.object_id
+                )
+
+                if not hasattr(locked_item, "stock"):
+                    continue
+
+                if locked_item.stock >= order_item.quantity:
+                    locked_item.stock -= order_item.quantity
+                elif allow_shortage:
+                    # Online payment already succeeded; clamp to 0 and flag shortage
+                    stock_shortage = True
+                    locked_item.stock = 0
+                else:
+                    # COD checkout: reject before confirming the order
+                    stock_errors.append(
+                        f"'{order_item.name}' only has {locked_item.stock} left in stock but added {order_item.quantity} to cart"
+                    )
+                    continue
+
+                locked_item.save(update_fields=["stock"])
+
+            if stock_errors:
+                raise ValueError(" ".join(stock_errors))
+
+        return stock_shortage
+
+    @staticmethod
     def dispatch_stock_threshold_alert(instance, created, alert_task):
         old_stock = getattr(instance, "_original_stock", None)
         new_stock = instance.stock

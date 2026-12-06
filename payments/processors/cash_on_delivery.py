@@ -8,9 +8,14 @@ class CashOnDeliveryProcessor(BasePaymentProcessor):
     def get_display_name(self) -> str:
         return "Cash on Delivery"
 
-    def initialize(self, _context: PaymentContext, order, payment) -> dict:
+    def initialize(self, context: PaymentContext, order, payment) -> dict:
+
+        _ = context
 
         with transaction.atomic():
+            from utils.core.core import InventoryUtils  # isort : skip
+
+            InventoryUtils.deduct_order_stock(order, allow_shortage=False)
             order.status = OrderStatus.CONFIRMED
             order.save(update_fields=["status"])
 
@@ -21,6 +26,6 @@ class CashOnDeliveryProcessor(BasePaymentProcessor):
             "success": True,
             "data": {
                 "message": "Order placed successfully with Cash on Delivery",
-                "order_id": str(order.id),
+                "order_id": str(order.order_number),
             },
         }

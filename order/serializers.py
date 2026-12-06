@@ -1,21 +1,20 @@
 from decimal import Decimal
 
-from django.conf import settings
 from django.db import transaction
-from paystackapi.transaction import Transaction
 from rest_framework import serializers
 from rest_framework.reverse import reverse
 
 from cart.models import Cart
 from cart.serializers import CartItemSerializer, CartSummarySerializer
-from core.choices import OrderStatus, PaymentMethodChoice, PaymentStatus, Status
+from core.choices import OrderStatus, PaymentStatus, Status
 from order.models import (
     Address,
     DeliveryMethod,
     Order,
     OrderItem,
 )
-from payments.models import Payment, PaymentMethod
+from payments.models import PaymentMethod
+from payments.payment_service import PaymentService
 from payments.serializers import PaymentMethodSerializer
 
 
@@ -221,10 +220,25 @@ class CreateOrderFromCartSerializer(serializers.ModelSerializer):
             order_total_items_count = 0
 
             order_item_instances = []
+            stock_errors = []
 
             for cart_item in cart_items:
                 variant_obj = cart_item.content_object
                 quantity = cart_item.quantity
+
+                from utils.core.core import CatalogUtils  # isort: skip
+
+                catalog_item = CatalogUtils.get_catalog_item(cart_item)
+                item_name = getattr(catalog_item, "name", "Unnamed Item")
+
+                # Guard: fail fast before Order creation & cart clearing
+                available_stock = getattr(variant_obj, "stock", None)
+
+                if available_stock is not None and available_stock < quantity:
+                    stock_errors.append(
+                        f"'{item_name}' only has {available_stock} left in stock but (requested {quantity} in cart)."
+                    )
+                    continue
 
                 unit_price = variant_obj.calculate_variant_actual_unit_price
                 unit_discount = variant_obj.calculate_variant_discount or Decimal(
@@ -246,10 +260,6 @@ class CreateOrderFromCartSerializer(serializers.ModelSerializer):
                     getattr(variant_obj, "variant", None), "get_variant_pry_image", None
                 )
 
-                from utils.core.core import CatalogUtils  # isort: skip
-
-                catalog_item = CatalogUtils.get_catalog_item(cart_item)
-                item_name = getattr(catalog_item, "name", "Unnamed Item")
                 item_sku = getattr(variant_obj, "sku", "") or ""
 
                 variant_details = {}
@@ -289,6 +299,9 @@ class CreateOrderFromCartSerializer(serializers.ModelSerializer):
                     )
                 )
 
+            if stock_errors:
+                raise serializers.ValidationError({"items": stock_errors})
+
             shipping_fee = delivery_method_obj.cost
             final_order_total = (order_sub_total + shipping_fee) - order_total_discount
 
@@ -310,86 +323,41 @@ class CreateOrderFromCartSerializer(serializers.ModelSerializer):
 
             OrderItem.objects.bulk_create(order_item_instances)
 
-            payment = Payment.objects.create(
-                user=user,
+        payment_service = PaymentService()
+
+        callback_url = reverse("payment_callback", request=request)
+
+        try:
+            result = payment_service.create_and_initialize_order_payment(
                 order=order,
-                payment_method_code=payment_method_obj.code,
-                amount=order.total_amount,
-                currency="NGN",
-            )
-
-            cart.items.all().delete()
-
-        # Intializing Payment
-        if payment.payment_method_code == PaymentMethodChoice.PAYSTACK:
-            amount_in_kobo = int(order.total_amount * 100)
-            paystack_tx = Transaction(secret_key=settings.PAYSTACK_SECRET_KEY)
-
-            callback_url = reverse("payment_callback", request=request)
-            customer_email = (order.shipping_address_snapshot or {}).get(
-                "email"
-            ) or user.email
-
-            paystack_response = paystack_tx.initialize(
-                email=customer_email,
-                amount=amount_in_kobo,
-                reference=str(payment.id),
-                currency="NGN",
+                user=user,
+                method_code=payment_method_obj.code,
                 callback_url=callback_url,
-                metadata={"order_id": str(order.id), "payment_id": str(payment.id)},
-                label=f"Checkout_{order.id}",
+                currency="NGN",
             )
 
-            if paystack_response.get("status"):
-                reference = paystack_response.get("data", {}).get("reference")
-                auth_url = paystack_response.get("data", {}).get("authorization_url")
-
-                with transaction.atomic():
-                    order.payment_reference = reference
-                    payment.reference = reference
-                    payment.status = PaymentStatus.INITIALIZED
-
-                    order.save(update_fields=["payment_reference"])
-                    payment.save(update_fields=["reference", "status"])
-
-                    order.authorization_url = auth_url
-                    order.payment_reference = reference
-
-            else:
-                payment.status = PaymentStatus.FAILED
-                payment.save()
-                raise serializers.ValidationError(
-                    {"detail": "Payment initialization failed"}
-                )
-
-        elif payment.payment_method_code == PaymentMethodChoice.CASH_ON_DELIVERY:
+        except ValueError as exc:
             with transaction.atomic():
-                # Deduct stock from products using row locking
-                for order_item in order.items.select_related("content_type").all():
-                    ModelClass = order_item.content_type.model_class()
+                order.payments.all().delete()
+                order.delete()
+            raise serializers.ValidationError({"message": str(exc)})
 
-                    # 1. Fetch and lock the specific variant/item row
-                    locked_item = ModelClass.objects.select_for_update().get(
-                        pk=order_item.object_id
-                    )
+        if not result.get("success"):
+            detail = result.get("data", {}).get(
+                "detail", "Payment Initialization failed"
+            )
+            raise serializers.ValidationError({"detail": detail})
 
-                    if hasattr(locked_item, "stock"):
-                        if locked_item.stock >= order_item.quantity:
-                            locked_item.stock -= order_item.quantity
-                            locked_item.save(update_fields=["stock"])
-                        else:
-                            raise serializers.ValidationError(
-                                {
-                                    "message": f"Sorry, this item is out of stock. Only {locked_item.stock} is available."
-                                }
-                            )
+        cart.items.all().delete()
 
-                order.status = OrderStatus.CONFIRMED
-                order.save()
-                order.message = "Order placed successfully with Cash on Delivery"
+        data = result.get("data", {})
 
-        else:
-            raise serializers.ValidationError({"message": "Unsupported payment method"})
+        if "authorization_url" in data:
+            order.authorization_url = data["authorization_url"]
+        if "reference" in data:
+            order.payment_reference = data["reference"]
+        if "message" in data:
+            order.message = data["message"]
 
         return order
 

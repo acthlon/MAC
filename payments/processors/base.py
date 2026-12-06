@@ -11,7 +11,7 @@ class PaymentContext:
     reference: str
     metadata: dict
 
-    # optional fiels
+    # optional fields
     currency: str = "NGN"
     callback_url: str = ""
     label: str = ""
@@ -23,5 +23,5 @@ class BasePaymentProcessor(ABC):
         pass
 
     @abstractmethod
-    def initialize(self, context: PaymentContext) -> dict:
+    def initialize(self, context: PaymentContext, order, payment) -> dict:
         pass
