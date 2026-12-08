@@ -297,10 +297,18 @@ class UserProfileView(generics.RetrieveUpdateAPIView):
 class UpdatePasswordView(generics.UpdateAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = UpdatePasswordSerializer
-
-    # Forcefully disable PATCH so partial=True can NEVER happen!
-    http_method_names = ["put", "options"]
+    http_method_names = ["patch", "options"]
 
     def get_object(self):
         user = self.request.user
         return user
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return Response(
+            {"message": "Password updated successfully"},
+            status=status.HTTP_200_OK,
+        )

@@ -120,17 +120,6 @@ class UpdatePasswordSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         user = request.user
 
-        # since requred =True already then these lnes are not needed anymore
-        # if 'old_password' not in data:
-        #     raise serializers.ValidationError({'password':'old_password is required'})
-
-        # if 'password' not in data:
-        #     raise serializers.ValidationError({'password':'password is required'})
-
-        # if 'confirm_password' not in data:
-        #     raise serializers.ValidationError({'password':'confirm_password is required'})
-        # if 'password' in data and 'confirm_password' in data and 'old_password' in data:
-
         password = data.get("password")
         confirm_password = data.get("confirm_password")
         old_password = data.get("old_password")
@@ -151,8 +140,8 @@ class UpdatePasswordSerializer(serializers.ModelSerializer):
 
         password = validated_data.get("password")
         instance.set_password(password)
-        instance.save()
-        return {"message": "Password updated successfully"}
+        instance.save(update_fields=["password"])
+        return instance
 
     class Meta:
         model = CustomUser
