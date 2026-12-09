@@ -11,6 +11,9 @@ from accounts.models import CustomUser
 from accounts.utils.passwordvalidate import validate_password_strength
 from core.choices import MAX_FILE_SIZE
 
+redis_url = settings.BASE_REDIS_URL
+redis_client = redis.from_url(f"{redis_url}/0", decode_responses=True)
+
 
 class CustomUserSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=9)
@@ -61,12 +64,17 @@ class CustomUserSerializer(serializers.ModelSerializer):
 
 class ResendActivationSerializer(serializers.Serializer):
     email = serializers.EmailField(
-        required=True,
-        error_messages={
-            "required": "Email address is required.",
-            "invalid": "Enter a valid email address.",
-        },
+        required=False,
+        error_messages={"invalid": "Enter a valid email address."},
     )
+    receipt = serializers.CharField(required=False, allow_blank=False)
+
+    def validate(self, attrs):
+        if not attrs.get("email") and not attrs.get("receipt"):
+            raise serializers.ValidationError(
+                "Provide either an email address or a verification receipt."
+            )
+        return attrs
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
@@ -146,10 +154,6 @@ class UpdatePasswordSerializer(serializers.ModelSerializer):
     class Meta:
         model = CustomUser
         fields = ["password", "old_password", "confirm_password"]
-
-
-redis_url = settings.BASE_REDIS_URL
-redis_client = redis.from_url(f"{redis_url}/0", decode_responses=True)
 
 
 class LogoutSerializer(serializers.Serializer):

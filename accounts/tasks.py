@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils.html import strip_tags
 
 from accounts.models import CustomUser
+from accounts.tokens import make_email_verification_token
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
@@ -50,7 +51,7 @@ def send_registration_email_task(self, user_id):
     try:
         user = CustomUser.objects.get(id=user_id)
 
-        token = default_token_generator.make_token(user)
+        token = make_email_verification_token(user.id, user.email)
 
         site_domain = settings.SITE_URL
 
@@ -97,10 +98,6 @@ def send_password_reset_email_task(self, user_id, email):
         user = CustomUser.objects.get(id=user_id)
         token = default_token_generator.make_token(user)
 
-        # password_reset_link = reverse(
-        #     "password_reset_confirm",
-        #     kwargs={"password_reset_token": token, "user_id": user_id},
-        # )
         frontend_url = settings.FRONTEND_URL.rstrip("/")
         site_domain = settings.SITE_URL
         password_resend_link = reverse("password_reset_request")

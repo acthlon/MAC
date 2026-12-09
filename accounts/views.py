@@ -3,8 +3,10 @@ from functools import partial
 from django.conf import settings
 from django.contrib.auth import login
 from django.contrib.auth.tokens import default_token_generator
+from django.core.exceptions import ValidationError
+from django.core.signing import BadSignature, SignatureExpired
 from django.db import transaction
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -21,8 +23,15 @@ from accounts.serializers import (
     UpdatePasswordSerializer,
     UpdateUserProfileSerializer,
     UserProfileSerializer,
+    redis_client,
 )
 from accounts.tasks import send_password_reset_email_task, send_registration_email_task
+from accounts.tokens import (
+    make_verify_email_receipt,
+    verify_email_receipt,
+    verify_email_verification_token,
+)
+from accounts.utils.passwordvalidate import validate_password_strength
 
 
 class RegistrationView(APIView):
@@ -39,9 +48,6 @@ class RegistrationView(APIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
 
-        # the email verification aspect
-        # parameters needed
-
         transaction.on_commit(partial(send_registration_email_task.delay, user.id))
 
         return Response(
@@ -53,28 +59,31 @@ class RegistrationView(APIView):
 
 
 class VerifyEmailView(APIView):
-    permission_classes = [
-        AllowAny,
-    ]
+    permission_classes = [AllowAny]
 
     def get(self, request, user_id, verification_token):
+        frontend_url = settings.FRONTEND_URL.rstrip("/")
+
         try:
-            user = get_object_or_404(CustomUser, pk=user_id)
+            uid, token_email = verify_email_verification_token(verification_token)
+        except (BadSignature, SignatureExpired, KeyError):
+            uid, token_email = None, None
 
-            if default_token_generator.check_token(user, verification_token):
-                user.is_active = True
-                user.save(update_fields=["is_active"])
+        user = CustomUser.objects.filter(pk=user_id).first()
 
-                return redirect(f"{settings.FRONTEND_URL}/login?verified=true")
+        if not user or uid != str(user.id) or token_email != user.email:
+            url = f"{frontend_url}/verify-email?status=invalid_or_expired"
+            if user and not user.is_active:
+                receipt = make_verify_email_receipt(user.id)
+                url += f"&receipt={receipt}"
+            return redirect(url)
 
-            else:
-                return Response(
-                    {"message": "invalid or expired token"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+        if user.is_active:
+            return redirect(f"{frontend_url}/verify-email?status=already_verified")
 
-        except Exception as e:
-            return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+        return redirect(f"{frontend_url}/verify-email?status=success")
 
 
 class ResendActivationView(generics.GenericAPIView):
@@ -86,11 +95,40 @@ class ResendActivationView(generics.GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        email = serializer.validated_data["email"].lower().strip()
-        user = CustomUser.objects.filter(email__iexact=email).first()
+        user = None
+        receipt = serializer.validated_data.get("receipt")
+        email = serializer.validated_data.get("email")
+
+        if receipt:
+            try:
+                data = verify_email_receipt(receipt)
+                uid = data.get("uid")
+                if uid:
+                    user = CustomUser.objects.filter(pk=uid).first()
+            except (BadSignature, SignatureExpired, KeyError):
+                if not email:
+                    return Response(
+                        {
+                            "code": "receipt_expired",
+                            "detail": (
+                                "Your verification session expired. "
+                                "Please enter your email address to resend."
+                            ),
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+        if user is None and email:
+            user = CustomUser.objects.filter(
+                email__iexact=email.lower().strip()
+            ).first()
 
         if user and not user.is_active:
-            transaction.on_commit(partial(send_registration_email_task.delay, user.id))
+            cooldown_key = f"resend_activation_cooldown:{user.id}"
+            if redis_client.set(cooldown_key, "1", ex=60, nx=True):
+                transaction.on_commit(
+                    partial(send_registration_email_task.delay, user.id)
+                )
 
         return Response(
             {
@@ -110,26 +148,35 @@ class PasswordResetRequestView(APIView):
 
     def post(self, request):
 
-        email = request.data.get("email")
-        try:
-            user = CustomUser.objects.get(email=email)
-            resend_email = request.query_params.get("resend_email", None)
+        email = (request.data.get("email") or "").strip().lower()
 
-            if user is not None and resend_email == None:
-                transaction.on_commit(
-                    partial(send_password_reset_email_task.delay, user.id, email)
-                )
-
-                return Response(
-                    {"message": "password reset link has been sent to your email"},
-                    status=status.HTTP_200_OK,
-                )
-
-        except CustomUser.DoesNotExist:
+        if not email:
             return Response(
-                {"message": "User with this email does not exist."},
-                status=status.HTTP_404_NOT_FOUND,
+                {"message": "Email address is required."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
+
+        user = CustomUser.objects.filter(email__iexact=email).first()
+
+        resend_email = request.query_params.get("resend_email", None)
+
+        if user:
+            cooldown_key = f"password_reset_cooldown:{user.id}"
+
+            if redis_client.set(cooldown_key, "1", ex=60, nx=True):
+                transaction.on_commit(
+                    partial(send_password_reset_email_task.delay, user.id, user.email)
+                )
+
+            return Response(
+                {"message": "password reset link has been sent to your email"},
+                status=status.HTTP_200_OK,
+            )
+
+        return Response(
+            {"message": ("A password reset link has been sent to your email.")},
+            status=status.HTTP_200_OK,
+        )
 
     def get(self, request):
 
@@ -161,42 +208,45 @@ class PasswordResetConfirmView(APIView):
 
     def post(self, request, user_id, password_reset_token):
 
+        user = CustomUser.objects.filter(pk=user_id).first()
+
+        if not user or not default_token_generator.check_token(
+            user, password_reset_token
+        ):
+            return Response(
+                {"message": "invalid token or token expired, request for a new token"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        new_password = request.data.get("password")
+        confirm_password = request.data.get("confirm_password")
+
+        if not new_password or not confirm_password:
+            return Response(
+                {"message": "Both password fields are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if new_password != confirm_password:
+            return Response(
+                {"message": "Ensure both password fields are the same"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         try:
-            user = CustomUser.objects.get(pk=user_id)
+            validate_password_strength(new_password)
+        except ValidationError as e:
+            return Response(
+                {"message": e.messages[0]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-            if default_token_generator.check_token(user, password_reset_token):
-                new_password = request.data.get("password")
-                confirm_password = request.data.get("confirm_password")
-
-                if not new_password or not confirm_password:
-                    return Response(
-                        {"message": "Both password fields are required."},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-
-                if new_password == confirm_password:
-                    user.set_password(new_password)
-                    user.save()
-                    return Response(
-                        {"message": "password set successfully"},
-                        status=status.HTTP_200_OK,
-                    )
-
-                else:
-                    return Response(
-                        {"message": "Ensure both password fields are the same"},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-            else:
-                return Response(
-                    {
-                        "message": "invalid token or token expired, request for a new token"
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-        except Exception as e:
-            return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        user.set_password(new_password)
+        user.save()
+        return Response(
+            {"message": "password set successfully"},
+            status=status.HTTP_200_OK,
+        )
 
 
 class LoginView(generics.GenericAPIView):
