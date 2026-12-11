@@ -5,9 +5,9 @@ from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import AllowAny
 
 from core.choices import Status
+from core.filters import CatalogItemFilter
 from core.permissions import IsAdminOrReadOnly
 from core.serializers import BaseCatalogCardSerializer
-from products.filters import ProductFilter
 from products.models import Products
 from products.serializers import (
     ProductDetailSerializer,
@@ -24,7 +24,7 @@ class ProductsListView(generics.ListAPIView):
     serializer_class = BaseCatalogCardSerializer
 
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_class = ProductFilter
+    filterset_class = CatalogItemFilter
     search_fields = ["name", "description"]
     ordering_fields = ["price", "quality_category", "category"]
 

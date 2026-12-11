@@ -205,3 +205,17 @@ FABRIC_CARE_INSTRUCTIONS = {
     MaterialCategory.AOC: "Dry clean only to maintain the pure white hand-loomed cotton structure. Press on medium heat with a protective white cloth.",
     MaterialCategory.SEN: "Dry clean only. Do not machine wash or tumble dry. Hang on a padded hanger to maintain shape. Iron on medium/wool setting using a pressing cloth.",
 }
+
+
+TYPE_MODEL_MAP = {
+    "all": ("products", "materials"),
+    "products": ("products",),
+    "materials": ("materials",),
+}
+
+
+CATEGORY_CHOICES_BY_TYPE = {
+    "products": ProductCategory.choices,
+    "materials": MaterialCategory.choices,
+    "all": ProductCategory.choices + MaterialCategory.choices,
+}

@@ -2,16 +2,23 @@ from datetime import timedelta
 from itertools import zip_longest
 
 from django.utils import timezone
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import generics
+from rest_framework.exceptions import ValidationError
+from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.choices import Status
+from core.choices import TYPE_MODEL_MAP, Status
+from core.filters import CatalogItemFilter
 from core.pagination import CatalogPagination
-from core.serializers import BaseCatalogCardSerializer, HomePageSerializer
-from materials.filters import MaterialsFilter
+from core.serializers import (
+    BaseCatalogCardSerializer,
+    CategorySerializer,
+    HomePageSerializer,
+)
 from materials.models import Materials
-from products.filters import ProductFilter
 from products.models import Products
 from review.models import Reviews
 
@@ -74,65 +81,120 @@ class HomePageAPIView(APIView):
         return Response(serializer.data)
 
 
-class NewArrivalsAPIView(APIView):
+class NewArrivalsAPIView(generics.GenericAPIView):
     permission_classes = [AllowAny]
     serializer_class = BaseCatalogCardSerializer
     pagination_class = CatalogPagination
+    queryset = Products.objects.none()
+
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_class = CatalogItemFilter
+    search_fields = ("name", "description")
+    ordering_fields = ("price", "quality_category", "created_at")
+    ordering = ("-created_at",)
 
     def get(self, request, *args, **kwargs):
+
         thirty_days_ago = timezone.now() - timedelta(days=30)
-        product_qs = (
-            Products.objects.filter(
-                status=Status.ACTIVE,
-                # created_at__gte =thirty_days_ago
+        item_type = request.GET.get("type", "all").strip().lower()
+        if item_type not in TYPE_MODEL_MAP:
+            raise ValidationError(
+                {
+                    "type": "Invalid type. Choose from: 'all', 'products', or 'materials'."
+                }
             )
-            .select_related("categories")
-            .order_by("-created_at")
-        )
-        material_qs = (
-            Materials.objects.filter(
-                status=Status.ACTIVE,
-                # created_at__gte =thirty_days_ago
+        active_models = TYPE_MODEL_MAP[item_type]
+
+        products_list = []
+        if "products" in active_models:
+            product_qs = (
+                Products.objects.filter(
+                    status=Status.ACTIVE,
+                    # created_at__gte =thirty_days_ago
+                )
+                .select_related("categories")
+                .order_by("-created_at")
             )
-            .select_related("categories")
-            .order_by("-created_at")
+
+            products_list = list(self.filter_queryset(product_qs)[:100])
+
+        materials_list = []
+        if "materials" in active_models:
+            material_qs = (
+                Materials.objects.filter(
+                    status=Status.ACTIVE,
+                    # created_at__gte =thirty_days_ago
+                )
+                .select_related("categories")
+                .order_by("-created_at")
+            )
+
+            materials_list = list(self.filter_queryset(material_qs)[:100])
+
+        interleaved = [
+            item
+            for pair in zip_longest(products_list, materials_list)
+            for item in pair
+            if item is not None
+        ]
+
+        categories_qs = (
+            Category.objects.filter(
+                status=Status.ACTIVE,
+                target_model__model__in=active_models,
+            )
+            .select_related("target_model")
+            .defer("image", "icon")
+            .order_by("display_order")
         )
 
-        filtered_products = ProductFilter(
-            request.GET, queryset=product_qs, request=request
-        ).qs
-        if request.GET.get("sizes"):
-            filtered_materials = Materials.objects.none()
-        else:
-            filtered_materials = MaterialsFilter(
-                request.GET, queryset=material_qs, request=request
-            ).qs
+        def serialize_group(model_name):
+            items = [
+                c
+                for c in categories_qs
+                if c.target_model and c.target_model.model == model_name
+            ]
+            return (
+                CategorySerializer(items, many=True, context={"request": request}).data
+                if items
+                else []
+            )
 
-        # 3. HIGH EFFICIENCY FIX: Cap the memory load (e.g. top 100 of each)
-        # "New arrivals" only cares about recent items, not your entire archive
-        products_list = list(filtered_products[:100])
-        materials_list = list(filtered_materials[:100])
+        product_categories = serialize_group("products")
+        material_categories = serialize_group("materials")
 
-        # 4. Interleave: [Product1, Material1, Product2, Material2, ...]
-        # This gives a consistent 50/50 mix across all pages with NO duplicate bugs
-        interleaved = []
-        for product, material in zip_longest(products_list, materials_list):
-            if product:
-                interleaved.append(product)
-            if material:
-                interleaved.append(material)
+        page = self.paginate_queryset(interleaved)
+        serializer = self.serializer_class(
+            page if page is not None else interleaved,
+            many=True,
+            context={"request": request},
+        )
 
-        # 3. Paginate manually using CatalogPagination
-        paginator = self.pagination_class()
-        page = paginator.paginate_queryset(interleaved, request, view=self)
+        products_count = len(products_list)
+        materials_count = len(materials_list)
+        counts = {
+            "all": products_count + materials_count,
+            "products": products_count,
+            "materials": materials_count,
+        }
 
         if page is not None:
-            serializer = self.serializer_class(
-                page, many=True, context={"request": request}
-            )
-            return paginator.get_paginated_response(serializer.data)
+            response = self.get_paginated_response(serializer.data)
+            results = response.data.pop("results")
+            response.data = {
+                **response.data,
+                "counts": counts,
+                "results": results,
+                "product_categories": product_categories,
+                "material_categories": material_categories,
+            }
+            return response
 
-        serializer = self.serializer_class(
-            interleaved, many=True, context={"request": request}
+        return Response(
+            {
+                "counts": counts,
+                "results": serializer.data,
+                "product_categories": product_categories,
+                "material_categories": material_categories,
+            }
         )
-        return Response(serializer.data)

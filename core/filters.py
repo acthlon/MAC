@@ -1,7 +1,7 @@
 import django_filters
 from django.db.models import Avg
 
-from core.choices import Quality, Rating
+from core.choices import CATEGORY_CHOICES_BY_TYPE, Quality, Rating
 
 
 class CatalogItemFilter(django_filters.FilterSet):
@@ -18,15 +18,28 @@ class CatalogItemFilter(django_filters.FilterSet):
     quality_category = django_filters.ChoiceFilter(
         choices=Quality.choices, lookup_expr="iexact", label="Quality"
     )
-    # Use CharFilter so it accepts either product or material category codes
-    category = django_filters.CharFilter(
-        field_name="categories__name", lookup_expr="iexact", label="Category"
+
+    category = django_filters.ChoiceFilter(
+        field_name="categories__name",
+        lookup_expr="iexact",
+        choices=CATEGORY_CHOICES_BY_TYPE["all"],
+        label="Category",
     )
     ratings = django_filters.ChoiceFilter(
         choices=Rating.choices,
         label="Rating",
         method="filter_by_average_rating",
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Narrow dropdown choices dynamically when ?type=products or ?type=materials
+        if self.request:
+            item_type = self.request.GET.get("type", "all").strip().lower()
+            if item_type in CATEGORY_CHOICES_BY_TYPE:
+                self.filters["category"].extra["choices"] = CATEGORY_CHOICES_BY_TYPE[
+                    item_type
+                ]
 
     def filter_by_average_rating(self, queryset, name, value):
         if value:

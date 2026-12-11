@@ -89,7 +89,7 @@ class CategorySerializer(serializers.ModelSerializer):
             if obj.target_model and obj.target_model.model == "products"
             else reverse("material_list", request=request)
         )
-        return f"{item_list_url}?categories={obj.name}" if obj.name else "#"
+        return f"{item_list_url}?category={obj.name}" if obj.name else "#"
 
     class Meta:
         model = Category
@@ -136,6 +136,7 @@ class HomePageSerializer(serializers.Serializer):
     total_customers = serializers.SerializerMethodField(read_only=True)
     satisfaction_rate = serializers.SerializerMethodField(read_only=True)
     hero_actions = serializers.SerializerMethodField(read_only=True)
+    all_new_arrivals_url = serializers.SerializerMethodField(read_only=True)
 
     banners = BannerSeralizer(read_only=True, many=True)
     product_categories = CategorySerializer(read_only=True, many=True)
@@ -165,3 +166,8 @@ class HomePageSerializer(serializers.Serializer):
             "button_text_fabrics": "Shop Fabrics",
             "button_link_fabrics": material_list_url,
         }
+
+    def get_all_new_arrivals_url(self, obj):
+        request = self.context.get("request")
+        url = reverse("new_arrivals", request=request)
+        return url

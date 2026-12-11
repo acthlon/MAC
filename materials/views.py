@@ -5,10 +5,10 @@ from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import AllowAny
 
 from core.choices import Status
+from core.filters import CatalogItemFilter
 from core.pagination import CatalogPagination
 from core.permissions import IsAdminOrReadOnly
 from core.serializers import BaseCatalogCardSerializer
-from materials.filters import MaterialsFilter
 from materials.models import Materials
 from materials.serializers import (
     MaterialDetailSerializer,
@@ -26,7 +26,7 @@ class MaterialsListView(generics.ListAPIView):
 
     filter_backends = (DjangoFilterBackend, SearchFilter, OrderingFilter)
 
-    filterset_class = MaterialsFilter
+    filterset_class = CatalogItemFilter
     search_fields = ("name", "description")
     ordering_fields = ("price", "quality_category")
 
